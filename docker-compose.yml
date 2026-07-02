@@ -3,15 +3,15 @@ services:
     container_name: go_db
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-1234}
+      POSTGRES_DB: ${DB_NAME:-postgres}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-postgres}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,7 +27,7 @@ services:
     command:
       [
         "-path", "/migrations",
-        "-database", "postgres://${DB_USER}:${DB_PASSWORD}@go_db:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE}",
+        "-database", "postgres://${DB_USER:-postgres}:${DB_PASSWORD:-1234}@go_db:${DB_PORT:-5432}/${DB_NAME:-postgres}?sslmode=${DB_SSLMODE:-disable}",
         "up"
       ]
     restart: "no"
@@ -76,15 +76,15 @@ services:
     container_name: go_app
     build: .
     ports:
-      - "${APP_PORT}:${APP_PORT}"
+      - "${APP_PORT:-8000}:${APP_PORT:-8000}"
     environment:
-      APP_PORT: ${APP_PORT}
+      APP_PORT: ${APP_PORT:-8000}
       DB_HOST: go_db
-      DB_PORT: ${DB_PORT}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_NAME: ${DB_NAME}
-      DB_SSLMODE: ${DB_SSLMODE}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-1234}
+      DB_NAME: ${DB_NAME:-postgres}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
       KAFKA_BROKER: kafka:9092
       KAFKA_GROUP_ID: pix-consumer-group
     depends_on:
