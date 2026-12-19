@@ -5,99 +5,66 @@ import (
 	"database/sql"
 	"errors"
 
-	portout "go-api/internal/application/ports/out"
-	"go-api/internal/domain/account"
-	"go-api/internal/infrastructure/logger"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
 
-	"go.uber.org/zap"
+	"github.com/lib/pq"
 )
 
+const accountColumns = `id, owner_name, cpf, balance_cents, status, created_at, updated_at`
+
 type AccountRepository struct {
-	db *sql.DB
+	db *DB
 }
 
-func NewAccountRepository(db *sql.DB) portout.AccountRepository {
+func NewAccountRepository(db *DB) *AccountRepository {
 	return &AccountRepository{db: db}
 }
 
 func (r *AccountRepository) Create(ctx context.Context, acc *account.Account) error {
-	log := logger.FromContext(ctx).With(zap.String("repo", "account.create"))
-
-	const q = `
-		INSERT INTO accounts (id, owner_name, cpf, balance_cents, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`
-
-	_, err := r.db.ExecContext(ctx, q,
-		acc.ID, acc.OwnerName, acc.CPF.String(),
-		acc.Balance.Cents(), string(acc.Status),
-		acc.CreatedAt, acc.UpdatedAt,
+	_, err := r.db.conn(ctx).ExecContext(ctx,
+		`INSERT INTO accounts (`+accountColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		acc.ID, acc.OwnerName, acc.CPF.String(), acc.Balance.Cents(), string(acc.Status), acc.CreatedAt, acc.UpdatedAt,
 	)
-	if err != nil {
-		log.Error("insert failed", zap.Error(err))
-		return err
+	if isUniqueViolation(err) {
+		return account.ErrCPFAlreadyInUse
 	}
-	return nil
+	return err
 }
 
 func (r *AccountRepository) FindByID(ctx context.Context, id string) (*account.Account, error) {
-	const q = `
-		SELECT id, owner_name, cpf, balance_cents, status, created_at, updated_at
-		FROM accounts WHERE id = $1`
-
-	return r.scanAccount(r.db.QueryRowContext(ctx, q, id))
+	return scanAccount(r.db.conn(ctx).QueryRowContext(ctx,
+		`SELECT `+accountColumns+` FROM accounts WHERE id = $1`, id))
 }
 
-func (r *AccountRepository) FindByCPF(ctx context.Context, cpf string) (*account.Account, error) {
-	const q = `
-		SELECT id, owner_name, cpf, balance_cents, status, created_at, updated_at
-		FROM accounts WHERE cpf = $1`
-
-	return r.scanAccount(r.db.QueryRowContext(ctx, q, cpf))
-}
-
-func (r *AccountRepository) Update(ctx context.Context, acc *account.Account) error {
-	log := logger.FromContext(ctx).With(zap.String("repo", "account.update"), zap.String("id", acc.ID))
-
-	const q = `
-		UPDATE accounts
-		SET balance_cents = $1, status = $2, updated_at = $3
-		WHERE id = $4`
-
-	result, err := r.db.ExecContext(ctx, q,
-		acc.Balance.Cents(), string(acc.Status), acc.UpdatedAt, acc.ID,
-	)
+func (r *AccountRepository) FindByIDsForUpdate(ctx context.Context, ids ...string) (map[string]*account.Account, error) {
+	rows, err := list(ctx, r.db, scanAccount,
+		`SELECT `+accountColumns+` FROM accounts WHERE id = ANY($1) ORDER BY id FOR UPDATE`, pq.Array(ids))
 	if err != nil {
-		log.Error("update failed", zap.Error(err))
-		return err
-	}
-
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return account.ErrAccountNotFound
-	}
-	return nil
-}
-
-func (r *AccountRepository) scanAccount(row *sql.Row) (*account.Account, error) {
-	var acc account.Account
-	var cpfStr string
-	var balanceCents int64
-	var statusStr string
-
-	err := row.Scan(
-		&acc.ID, &acc.OwnerName, &cpfStr,
-		&balanceCents, &statusStr,
-		&acc.CreatedAt, &acc.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, account.ErrAccountNotFound
-		}
 		return nil, err
 	}
 
-	acc.CPF = account.CPF(cpfStr)
-	acc.Balance = account.Money(balanceCents)
-	acc.Status = account.AccountStatus(statusStr)
+	accounts := make(map[string]*account.Account, len(rows))
+	for i := range rows {
+		accounts[rows[i].ID] = &rows[i]
+	}
+	return accounts, nil
+}
+
+func (r *AccountRepository) Update(ctx context.Context, acc *account.Account) error {
+	return r.db.execOne(ctx, account.ErrAccountNotFound,
+		`UPDATE accounts SET balance_cents = $1, status = $2, updated_at = $3 WHERE id = $4`,
+		acc.Balance.Cents(), string(acc.Status), acc.UpdatedAt, acc.ID,
+	)
+}
+
+func scanAccount(row scanner) (*account.Account, error) {
+	var acc account.Account
+	err := row.Scan(&acc.ID, &acc.OwnerName, &acc.CPF, &acc.Balance, &acc.Status, &acc.CreatedAt, &acc.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, account.ErrAccountNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
 	return &acc, nil
 }

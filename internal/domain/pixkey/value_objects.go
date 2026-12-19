@@ -15,6 +15,9 @@ const (
 	EVP   KeyType = "EVP"
 )
 
+// MaxPerAccount is how many keys an account may have.
+const MaxPerAccount = 5
+
 type KeyStatus string
 
 const (

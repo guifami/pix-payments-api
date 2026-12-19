@@ -3,7 +3,7 @@ package in
 import (
 	"context"
 
-	"go-api/internal/domain/pixkey"
+	"github.com/guifami/pix-payments-api/internal/domain/pixkey"
 )
 
 type PixKeyUseCase interface {

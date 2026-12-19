@@ -3,11 +3,11 @@ package out
 import (
 	"context"
 
-	"go-api/internal/domain/transaction"
+	"github.com/guifami/pix-payments-api/internal/domain/transaction"
 )
 
+// EventPublisher announces the current status of a payment. When it is called inside a
+// transaction, the event only exists if the transaction is committed.
 type EventPublisher interface {
-	PublishPaymentInitiated(ctx context.Context, tx *transaction.PixTransaction) error
-	PublishPaymentCompleted(ctx context.Context, tx *transaction.PixTransaction) error
-	PublishPaymentFailed(ctx context.Context, tx *transaction.PixTransaction) error
+	Publish(ctx context.Context, payment *transaction.PixTransaction) error
 }

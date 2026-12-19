@@ -3,127 +3,87 @@ package usecase
 import (
 	"context"
 
-	portin "go-api/internal/application/ports/in"
-	portout "go-api/internal/application/ports/out"
-	"go-api/internal/domain/account"
-	"go-api/internal/domain/pixkey"
-	"go-api/internal/infrastructure/logger"
+	portin "github.com/guifami/pix-payments-api/internal/application/ports/in"
+	portout "github.com/guifami/pix-payments-api/internal/application/ports/out"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
+	"github.com/guifami/pix-payments-api/internal/domain/pixkey"
+	"github.com/guifami/pix-payments-api/internal/logger"
 
 	"go.uber.org/zap"
 )
 
 type PixKeyService struct {
-	keyRepo     portout.PixKeyRepository
-	accountRepo portout.AccountRepository
+	db       portout.Transactor
+	keys     portout.PixKeyRepository
+	accounts portout.AccountRepository
 }
 
-func NewPixKeyService(keyRepo portout.PixKeyRepository, accountRepo portout.AccountRepository) portin.PixKeyUseCase {
-	return &PixKeyService{keyRepo: keyRepo, accountRepo: accountRepo}
+func NewPixKeyService(
+	db portout.Transactor,
+	keys portout.PixKeyRepository,
+	accounts portout.AccountRepository,
+) portin.PixKeyUseCase {
+	return &PixKeyService{db: db, keys: keys, accounts: accounts}
 }
 
+// Register locks the account, so that two requests at the same moment cannot pass the key limit.
 func (s *PixKeyService) Register(ctx context.Context, accountID, keyType, keyValue string) (*pixkey.PixKey, error) {
-	log := logger.FromContext(ctx).With(
-		zap.String("operation", "pixkey.register"),
-		zap.String("account_id", accountID),
-		zap.String("key_type", keyType),
-	)
-
-	log.Info("registering pix key")
-
-	acc, err := s.accountRepo.FindByID(ctx, accountID)
-	if err != nil {
-		log.Info("account not found", zap.Error(err))
-		return nil, account.ErrAccountNotFound
-	}
-	if !acc.IsActive() {
-		return nil, account.ErrAccountInactive
-	}
-
-	count, err := s.keyRepo.CountByAccountID(ctx, accountID)
-	if err != nil {
-		log.Error("failed to count keys", zap.Error(err))
-		return nil, err
-	}
-	if count >= 5 {
-		log.Warn("key limit reached", zap.Int("count", count))
-		return nil, pixkey.ErrKeyLimitReached
-	}
-
-	existing, err := s.keyRepo.FindByValue(ctx, keyValue)
-	if err == nil && existing != nil {
-		log.Warn("key already registered", zap.String("key_value", keyValue))
-		return nil, pixkey.ErrKeyAlreadyExists
-	}
-
 	key, err := pixkey.NewPixKey(accountID, keyType, keyValue)
 	if err != nil {
-		log.Warn("domain validation failed", zap.Error(err))
 		return nil, err
 	}
 
-	if err := s.keyRepo.Create(ctx, key); err != nil {
-		log.Error("failed to persist key", zap.Error(err))
+	err = s.db.WithinTransaction(ctx, func(ctx context.Context) error {
+		locked, err := s.accounts.FindByIDsForUpdate(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		owner := locked[accountID]
+		if owner == nil {
+			return account.ErrAccountNotFound
+		}
+		if !owner.IsActive() {
+			return account.ErrAccountInactive
+		}
+
+		count, err := s.keys.CountByAccountID(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if count >= pixkey.MaxPerAccount {
+			return pixkey.ErrKeyLimitReached
+		}
+		return s.keys.Create(ctx, key)
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	log.Info("pix key registered", zap.String("key_id", key.ID))
+	logger.FromContext(ctx).Info("pix key registered",
+		zap.String("key_id", key.ID), zap.String("key_type", string(key.Type)))
 	return key, nil
 }
 
 func (s *PixKeyService) GetByValue(ctx context.Context, keyValue string) (*pixkey.PixKey, error) {
-	log := logger.FromContext(ctx).With(
-		zap.String("operation", "pixkey.get"),
-		zap.String("key_value", keyValue),
-	)
-
-	key, err := s.keyRepo.FindByValue(ctx, keyValue)
-	if err != nil {
-		log.Info("key not found", zap.Error(err))
-		return nil, err
-	}
-
-	return key, nil
+	return s.keys.FindByValue(ctx, keyValue)
 }
 
 func (s *PixKeyService) Delete(ctx context.Context, keyValue, accountID string) error {
-	log := logger.FromContext(ctx).With(
-		zap.String("operation", "pixkey.delete"),
-		zap.String("key_value", keyValue),
-		zap.String("account_id", accountID),
-	)
-
-	key, err := s.keyRepo.FindByValue(ctx, keyValue)
+	key, err := s.keys.FindByValue(ctx, keyValue)
 	if err != nil {
-		log.Info("key not found", zap.Error(err))
 		return err
 	}
-
 	if !key.BelongsTo(accountID) {
-		log.Warn("unauthorized key deletion attempt")
 		return pixkey.ErrUnauthorized
 	}
-
-	if err := s.keyRepo.Delete(ctx, keyValue); err != nil {
-		log.Error("failed to delete key", zap.Error(err))
+	if err := s.keys.Delete(ctx, keyValue); err != nil {
 		return err
 	}
 
-	log.Info("pix key deleted")
+	logger.FromContext(ctx).Info("pix key deleted", zap.String("key_id", key.ID))
 	return nil
 }
 
 func (s *PixKeyService) ListByAccount(ctx context.Context, accountID string) ([]pixkey.PixKey, error) {
-	log := logger.FromContext(ctx).With(
-		zap.String("operation", "pixkey.list"),
-		zap.String("account_id", accountID),
-	)
-
-	keys, err := s.keyRepo.FindByAccountID(ctx, accountID)
-	if err != nil {
-		log.Error("failed to list keys", zap.Error(err))
-		return nil, err
-	}
-
-	log.Info("keys listed", zap.Int("count", len(keys)))
-	return keys, nil
+	return s.keys.FindByAccountID(ctx, accountID)
 }

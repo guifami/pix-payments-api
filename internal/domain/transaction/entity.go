@@ -6,20 +6,20 @@ import (
 
 	"github.com/google/uuid"
 
-	"go-api/internal/domain/account"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
 )
 
 type PixTransaction struct {
-	ID                 string
-	PayerAccountID     string
-	ReceiverKey        string
-	ReceiverAccountID  string
-	Amount             account.Money
-	Status             TransactionStatus
-	Description        string
-	InitiatedAt        time.Time
-	CompletedAt        *time.Time
-	FailureReason      *string
+	ID                string
+	PayerAccountID    string
+	ReceiverKey       string
+	ReceiverAccountID string
+	Amount            account.Money
+	Status            TransactionStatus
+	Description       string
+	InitiatedAt       time.Time
+	CompletedAt       *time.Time
+	FailureReason     *string
 }
 
 func NewTransaction(payerAccountID, receiverKey, description string, amount account.Money) (*PixTransaction, error) {

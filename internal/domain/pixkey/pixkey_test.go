@@ -3,7 +3,7 @@ package pixkey_test
 import (
 	"testing"
 
-	"go-api/internal/domain/pixkey"
+	"github.com/guifami/pix-payments-api/internal/domain/pixkey"
 )
 
 // ── ParseKeyType ──────────────────────────────────────────────────────────

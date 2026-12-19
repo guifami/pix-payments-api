@@ -1,135 +1,124 @@
 package main
 
-// @title           PIX API
-// @version         1.0
-// @description     Simulação do sistema PIX com arquitetura hexagonal + DDD + Kafka
+// @title           PIX Payments API
+// @version         2.0
+// @description     Contas, chaves e pagamentos PIX, com processamento assíncrono pelo Kafka
 // @host            localhost:8000
 // @BasePath        /
 
 import (
 	"context"
-	"log"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	kafkain "go-api/internal/adapters/in/kafka"
-	httpadapter "go-api/internal/adapters/in/httpadapter"
-	kafkaout "go-api/internal/adapters/out/kafka"
-	pgadapter "go-api/internal/adapters/out/postgres"
-	"go-api/internal/application/usecase"
-	"go-api/internal/infrastructure/config"
-	"go-api/internal/infrastructure/database"
-	infrakafka "go-api/internal/infrastructure/kafka"
-	"go-api/internal/infrastructure/logger"
-
-	_ "go-api/docs"
+	_ "github.com/guifami/pix-payments-api/docs"
+	"github.com/guifami/pix-payments-api/internal/adapters/events"
+	"github.com/guifami/pix-payments-api/internal/adapters/in/httpadapter"
+	kafkain "github.com/guifami/pix-payments-api/internal/adapters/in/kafka"
+	kafkaout "github.com/guifami/pix-payments-api/internal/adapters/out/kafka"
+	"github.com/guifami/pix-payments-api/internal/adapters/out/postgres"
+	"github.com/guifami/pix-payments-api/internal/application/usecase"
+	"github.com/guifami/pix-payments-api/internal/infrastructure/config"
+	"github.com/guifami/pix-payments-api/internal/infrastructure/database"
+	infrakafka "github.com/guifami/pix-payments-api/internal/infrastructure/kafka"
 
 	"github.com/joho/godotenv"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
+)
+
+const (
+	relayInterval   = 200 * time.Millisecond
+	consumerBackoff = 500 * time.Millisecond
+	shutdownTimeout = 10 * time.Second
 )
 
 func main() {
-	if err := godotenv.Load(".env.local"); err != nil {
-		log.Println("no .env.local file found, using environment variables")
-	}
+	_ = godotenv.Load() // The file is optional. In Docker the settings come from the environment.
 
-	logger.Init()
-	defer logger.Sync()
+	log := zap.Must(zap.NewProduction())
+	zap.ReplaceGlobals(log)
 
-	logger.Log.Info("starting PIX API")
-
-	cfg := config.Load()
-
-	// --- Infrastructure ---
-	db, err := database.NewPostgresConnection(cfg)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx)
+	stop()
 	if err != nil {
-		logger.Log.Fatal("failed to connect to database", zap.Error(err))
+		log.Error("application stopped", zap.Error(err))
 	}
-	defer db.Close()
-
-	if err := db.PingContext(context.Background()); err != nil {
-		logger.Log.Fatal("database ping failed", zap.Error(err))
+	_ = log.Sync()
+	if err != nil {
+		os.Exit(1)
 	}
-	logger.Log.Info("database connected")
+}
 
-	// --- Repositories ---
-	accountRepo := pgadapter.NewAccountRepository(db)
-	pixKeyRepo := pgadapter.NewPixKeyRepository(db)
-	txRepo := pgadapter.NewTransactionRepository(db)
-
-	// --- Event Publisher (Kafka out adapter) ---
-	publisher := kafkaout.NewKafkaEventPublisher(cfg.KafkaBroker)
-	defer publisher.(*kafkaout.KafkaEventPublisher).Close()
-
-	// --- Use Cases ---
-	accountUC := usecase.NewAccountService(accountRepo)
-	pixKeyUC := usecase.NewPixKeyService(pixKeyRepo, accountRepo)
-	paymentUC := usecase.NewPaymentService(txRepo, accountRepo, pixKeyRepo, publisher)
-
-	// --- Kafka Topic Bootstrap ---
-	if err := infrakafka.EnsureTopics(context.Background(), cfg.KafkaBroker, []string{
-		kafkaout.TopicPaymentInitiated,
-		kafkaout.TopicPaymentCompleted,
-		kafkaout.TopicPaymentFailed,
-	}); err != nil {
-		logger.Log.Fatal("failed to ensure kafka topics", zap.Error(err))
+// run puts the parts together and works until the context is canceled.
+func run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
 	}
-	logger.Log.Info("kafka topics ready")
-
-	// --- Kafka Consumers ---
-	paymentReader := infrakafka.NewReader(cfg.KafkaBroker, kafkaout.TopicPaymentInitiated, cfg.KafkaGroupID)
-	completedReader := infrakafka.NewReader(cfg.KafkaBroker, kafkaout.TopicPaymentCompleted, cfg.KafkaGroupID+"-logger")
-	failedReader := infrakafka.NewReader(cfg.KafkaBroker, kafkaout.TopicPaymentFailed, cfg.KafkaGroupID+"-logger")
-
-	paymentConsumer := kafkain.NewPaymentConsumer(paymentReader, paymentUC)
-	resultLogger := kafkain.NewResultLogger(completedReader, failedReader)
-
-	consumerCtx, cancelConsumers := context.WithCancel(context.Background())
-	defer cancelConsumers()
-
-	go paymentConsumer.Start(consumerCtx)
-	resultLogger.Start(consumerCtx)
-
-	defer paymentConsumer.Close()
-	defer resultLogger.Close()
-
-	// --- HTTP Router ---
-	routerCfg := httpadapter.RouterConfig{
-		APIKeys:        httpadapter.ParseAPIKeys(cfg.APIKeys),
-		AllowedOrigins: httpadapter.ParseAllowedOrigins(cfg.AllowedOrigins),
-		RateLimitRPS:   cfg.RateLimitRPS,
+	pool, err := database.Open(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
 	}
-	router := httpadapter.SetupRouter(accountUC, pixKeyUC, paymentUC, db, routerCfg)
-
-	srv := &http.Server{
-		Addr:    ":" + cfg.AppPort,
-		Handler: router,
+	defer pool.Close()
+	if err := infrakafka.EnsureTopics(ctx, cfg.KafkaBroker, events.Topics); err != nil {
+		return err
 	}
 
-	// --- Graceful Shutdown ---
-	go func() {
-		logger.Log.Info("HTTP server running", zap.String("port", cfg.AppPort))
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Log.Fatal("server error", zap.Error(err))
+	db := postgres.NewDB(pool)
+	accounts, keys := postgres.NewAccountRepository(db), postgres.NewPixKeyRepository(db)
+	payments, outbox := postgres.NewTransactionRepository(db), postgres.NewOutbox(db)
+
+	paymentUC := usecase.NewPaymentService(db, payments, accounts, keys, outbox)
+	router, err := httpadapter.NewRouter(
+		httpadapter.RouterConfig{APIKeys: cfg.APIKeys, AllowedOrigins: cfg.AllowedOrigins, RateLimitRPS: cfg.RateLimitRPS},
+		usecase.NewAccountService(db, accounts), usecase.NewPixKeyService(db, keys, accounts), paymentUC, pool,
+	)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Addr: ":" + cfg.AppPort, Handler: router, ReadHeaderTimeout: 5 * time.Second}
+
+	group, ctx := errgroup.WithContext(ctx)
+
+	writer := kafkaout.NewWriter(cfg.KafkaBroker)
+	defer writer.Close()
+	group.Go(func() error {
+		kafkaout.NewRelay(outbox, writer, relayInterval).Run(ctx)
+		return nil
+	})
+
+	consume := func(topic, groupID string, handle kafkain.Handler) {
+		group.Go(func() error {
+			reader := infrakafka.NewReader(cfg.KafkaBroker, topic, groupID)
+			defer reader.Close()
+			kafkain.NewConsumer(reader, handle, consumerBackoff).Run(ctx)
+			return nil
+		})
+	}
+	consume(events.TopicPaymentInitiated, cfg.KafkaGroupID, kafkain.ProcessPayment(paymentUC))
+	consume(events.TopicPaymentCompleted, cfg.KafkaGroupID+"-logger", kafkain.LogResult)
+	consume(events.TopicPaymentFailed, cfg.KafkaGroupID+"-logger", kafkain.LogResult)
+
+	group.Go(func() error {
+		zap.L().Info("listening", zap.String("port", cfg.AppPort))
+		if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			return err
 		}
-	}()
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
-	logger.Log.Info("shutting down server...")
-	cancelConsumers()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(ctx); err != nil {
-		logger.Log.Error("server forced to shutdown", zap.Error(err))
-	}
-
-	logger.Log.Info("server stopped")
+		return nil
+	})
+	group.Go(func() error {
+		<-ctx.Done()
+		// The parent is already canceled, and the open requests still need time to finish.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		return server.Shutdown(ctx)
+	})
+	return group.Wait()
 }

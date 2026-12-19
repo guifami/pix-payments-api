@@ -1,0 +1,8 @@
+/api
+.env
+.env.*
+!.env.example
+coverage.*
+.idea/
+.vscode/
+.DS_Store

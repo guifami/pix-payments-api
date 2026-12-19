@@ -3,7 +3,7 @@ package in
 import (
 	"context"
 
-	"go-api/internal/domain/transaction"
+	"github.com/guifami/pix-payments-api/internal/domain/transaction"
 )
 
 type PaymentUseCase interface {

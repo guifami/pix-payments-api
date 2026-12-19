@@ -1,17 +1,17 @@
 {
     "swagger": "2.0",
     "info": {
-        "description": "Simulação do sistema PIX com arquitetura hexagonal + DDD + Kafka",
-        "title": "PIX API",
+        "description": "Contas, chaves e pagamentos PIX, com processamento assíncrono pelo Kafka",
+        "title": "PIX Payments API",
         "contact": {},
-        "version": "1.0"
+        "version": "2.0"
     },
     "host": "localhost:8000",
     "basePath": "/",
     "paths": {
         "/api/v1/accounts": {
             "post": {
-                "description": "Creates a new bank account. The initial balance is zero; use the deposit endpoint to add funds.",
+                "description": "Creates a new bank account. Initial balance is zero; use the deposit endpoint to add funds.",
                 "consumes": [
                     "application/json"
                 ],
@@ -29,7 +29,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.CreateAccountRequest"
+                            "$ref": "#/definitions/httpadapter.createAccountRequest"
                         }
                     }
                 ],
@@ -37,7 +37,7 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "400": {
@@ -84,7 +84,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "404": {
@@ -119,7 +119,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.BalanceResponse"
+                            "$ref": "#/definitions/httpadapter.balanceResponse"
                         }
                     },
                     "404": {
@@ -158,7 +158,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.DepositRequest"
+                            "$ref": "#/definitions/httpadapter.depositRequest"
                         }
                     }
                 ],
@@ -166,7 +166,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "400": {
@@ -209,7 +209,7 @@
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                                "$ref": "#/definitions/httpadapter.pixKeyResponse"
                             }
                         }
                     },
@@ -247,7 +247,7 @@
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/httpadapter.TransactionResponse"
+                                "$ref": "#/definitions/httpadapter.transactionResponse"
                             }
                         }
                     }
@@ -274,7 +274,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.RegisterPixKeyRequest"
+                            "$ref": "#/definitions/httpadapter.registerPixKeyRequest"
                         }
                     }
                 ],
@@ -282,7 +282,7 @@
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                            "$ref": "#/definitions/httpadapter.pixKeyResponse"
                         }
                     },
                     "400": {
@@ -335,7 +335,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                            "$ref": "#/definitions/httpadapter.pixKeyResponse"
                         }
                     },
                     "404": {
@@ -416,7 +416,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.InitiatePaymentRequest"
+                            "$ref": "#/definitions/httpadapter.initiatePaymentRequest"
                         }
                     }
                 ],
@@ -424,7 +424,7 @@
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.TransactionResponse"
+                            "$ref": "#/definitions/httpadapter.transactionResponse"
                         }
                     },
                     "400": {
@@ -471,7 +471,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.TransactionResponse"
+                            "$ref": "#/definitions/httpadapter.transactionResponse"
                         }
                     },
                     "404": {
@@ -517,7 +517,15 @@
         }
     },
     "definitions": {
-        "httpadapter.AccountResponse": {
+        "httpadapter.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpadapter.accountResponse": {
             "type": "object",
             "properties": {
                 "balance_cents": {
@@ -540,7 +548,7 @@
                 }
             }
         },
-        "httpadapter.BalanceResponse": {
+        "httpadapter.balanceResponse": {
             "type": "object",
             "properties": {
                 "account_id": {
@@ -554,7 +562,7 @@
                 }
             }
         },
-        "httpadapter.CreateAccountRequest": {
+        "httpadapter.createAccountRequest": {
             "type": "object",
             "required": [
                 "cpf",
@@ -571,7 +579,7 @@
                 }
             }
         },
-        "httpadapter.DepositRequest": {
+        "httpadapter.depositRequest": {
             "type": "object",
             "required": [
                 "amount_cents"
@@ -583,15 +591,7 @@
                 }
             }
         },
-        "httpadapter.ErrorResponse": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                }
-            }
-        },
-        "httpadapter.InitiatePaymentRequest": {
+        "httpadapter.initiatePaymentRequest": {
             "type": "object",
             "required": [
                 "amount_cents",
@@ -615,7 +615,7 @@
                 }
             }
         },
-        "httpadapter.PixKeyResponse": {
+        "httpadapter.pixKeyResponse": {
             "type": "object",
             "properties": {
                 "account_id": {
@@ -638,7 +638,7 @@
                 }
             }
         },
-        "httpadapter.RegisterPixKeyRequest": {
+        "httpadapter.registerPixKeyRequest": {
             "type": "object",
             "required": [
                 "account_id",
@@ -657,7 +657,7 @@
                 }
             }
         },
-        "httpadapter.TransactionResponse": {
+        "httpadapter.transactionResponse": {
             "type": "object",
             "properties": {
                 "amount_cents": {

@@ -1,15 +1,13 @@
 package httpadapter
 
 import (
-	"errors"
 	"net/http"
+	"time"
 
-	portin "go-api/internal/application/ports/in"
-	"go-api/internal/domain/account"
-	"go-api/internal/infrastructure/logger"
+	portin "github.com/guifami/pix-payments-api/internal/application/ports/in"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 type createAccountRequest struct {
@@ -58,29 +56,15 @@ func NewAccountHandler(uc portin.AccountUseCase) *AccountHandler {
 // @Failure 500 {object} ErrorResponse
 // @Router /api/v1/accounts [post]
 func (h *AccountHandler) Create(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "account.create"))
-
 	var req createAccountRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
+	if !bind(c, &req) {
 		return
 	}
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	acc, err := h.useCase.Create(ctx, req.OwnerName, req.CPF)
+	acc, err := h.useCase.Create(c.Request.Context(), req.OwnerName, req.CPF)
 	if err != nil {
-		switch {
-		case errors.Is(err, account.ErrInvalidCPF), errors.Is(err, account.ErrInvalidName):
-			c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, account.ErrCPFAlreadyInUse):
-			c.JSON(http.StatusConflict, ErrorResponse{Message: err.Error()})
-		default:
-			log.Error("unexpected error", zap.Error(err))
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
-		}
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusCreated, toAccountResponse(acc))
 }
 
@@ -94,19 +78,11 @@ func (h *AccountHandler) Create(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/accounts/{id} [get]
 func (h *AccountHandler) GetByID(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "account.get"))
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	acc, err := h.useCase.GetByID(ctx, c.Param("id"))
+	acc, err := h.useCase.GetByID(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if errors.Is(err, account.ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusOK, toAccountResponse(acc))
 }
 
@@ -120,26 +96,13 @@ func (h *AccountHandler) GetByID(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/accounts/{id}/balance [get]
 func (h *AccountHandler) GetBalance(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "account.balance"))
-
 	id := c.Param("id")
-	ctx := logger.WithContext(c.Request.Context(), log)
-
-	balance, err := h.useCase.GetBalance(ctx, id)
+	balance, err := h.useCase.GetBalance(c.Request.Context(), id)
 	if err != nil {
-		if errors.Is(err, account.ErrAccountNotFound) {
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, balanceResponse{
-		AccountID:    id,
-		BalanceCents: balance.Cents(),
-		Balance:      balance.String(),
-	})
+	c.JSON(http.StatusOK, balanceResponse{AccountID: id, BalanceCents: balance.Cents(), Balance: balance.String()})
 }
 
 // Deposit godoc
@@ -155,29 +118,15 @@ func (h *AccountHandler) GetBalance(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/accounts/{id}/deposit [post]
 func (h *AccountHandler) Deposit(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "account.deposit"))
-
 	var req depositRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
+	if !bind(c, &req) {
 		return
 	}
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	acc, err := h.useCase.Deposit(ctx, c.Param("id"), req.AmountCents)
+	acc, err := h.useCase.Deposit(c.Request.Context(), c.Param("id"), req.AmountCents)
 	if err != nil {
-		switch {
-		case errors.Is(err, account.ErrAccountNotFound):
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, account.ErrInvalidAmount), errors.Is(err, account.ErrAccountInactive):
-			c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
-		default:
-			log.Error("unexpected error", zap.Error(err))
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
-		}
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusOK, toAccountResponse(acc))
 }
 
@@ -190,4 +139,8 @@ func toAccountResponse(acc *account.Account) accountResponse {
 		Status:       string(acc.Status),
 		CreatedAt:    formatTime(acc.CreatedAt),
 	}
+}
+
+func formatTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
 }

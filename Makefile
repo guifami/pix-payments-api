@@ -1,75 +1,31 @@
-# ==============================
-# CONFIG
-# ==============================
+.PHONY: up down reset infra run swagger check test cover
 
-APP_NAME=go-api
-MAIN_PATH=cmd/api/main.go
-
-# ==============================
-# DOCKER
-# ==============================
-
-up:
+up: ## Start everything
 	docker compose up --build
 
-down:
+down: ## Stop everything and keep the data
 	docker compose down
 
-reset-db:
-	docker compose down -v
-	docker compose up --build
+reset: ## Stop everything and delete the data
+	docker compose down --volumes
 
-logs:
-	docker compose logs -f
+infra: ## Start only the database, Kafka and the migrations
+	docker compose up --detach --wait postgres kafka
+	docker compose run --rm migrate
 
-ps:
-	docker compose ps
+run: ## Run the API outside Docker, after "make infra"
+	go run ./cmd/api
 
-# ==============================
-# LOCAL RUN
-# ==============================
+swagger: ## Write the OpenAPI files again
+	go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go --parseInternal --output docs
 
-run:
-	go run $(MAIN_PATH)
+check: ## Look for formatting and correctness problems
+	test -z "$$(gofmt -l .)"
+	go vet ./...
 
-# ==============================
-# SWAGGER
-# ==============================
+test: ## Run every test. The database ones need Docker
+	go test -race ./...
 
-swag:
-	rm -rf docs
-	swag init -g $(MAIN_PATH) --parseInternal --output docs
-
-# ==============================
-# GO UTILS
-# ==============================
-
-tidy:
-	go mod tidy
-
-fmt:
-	go fmt ./...
-
-test:
-	go test ./internal/...
-
-cover:
-	go test -coverprofile=coverage.out ./internal/domain/... ./internal/application/usecase/...
-	go tool cover -html=coverage.out -o coverage.html
-	@echo "--- Cobertura por função ---"
-	@go tool cover -func=coverage.out
-	open coverage.html
-
-# ==============================
-# SETUP (ONBOARDING)
-# ==============================
-
-setup: tidy swag up
-
-# ==============================
-# REBUILD TOTAL
-# ==============================
-
-rebuild:
-	docker compose down -v
-	docker compose up --build --force-recreate
+cover: ## Show the coverage of each function
+	go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out

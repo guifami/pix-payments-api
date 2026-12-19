@@ -3,8 +3,8 @@ package transaction_test
 import (
 	"testing"
 
-	"go-api/internal/domain/account"
-	"go-api/internal/domain/transaction"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
+	"github.com/guifami/pix-payments-api/internal/domain/transaction"
 )
 
 func newMoney(t *testing.T, cents int64) account.Money {

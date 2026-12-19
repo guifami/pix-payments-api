@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/api/v1/accounts": {
             "post": {
-                "description": "Creates a new bank account. The initial balance is zero; use the deposit endpoint to add funds.",
+                "description": "Creates a new bank account. Initial balance is zero; use the deposit endpoint to add funds.",
                 "consumes": [
                     "application/json"
                 ],
@@ -35,7 +35,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.CreateAccountRequest"
+                            "$ref": "#/definitions/httpadapter.createAccountRequest"
                         }
                     }
                 ],
@@ -43,7 +43,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "400": {
@@ -90,7 +90,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "404": {
@@ -125,7 +125,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.BalanceResponse"
+                            "$ref": "#/definitions/httpadapter.balanceResponse"
                         }
                     },
                     "404": {
@@ -164,7 +164,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.DepositRequest"
+                            "$ref": "#/definitions/httpadapter.depositRequest"
                         }
                     }
                 ],
@@ -172,7 +172,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.AccountResponse"
+                            "$ref": "#/definitions/httpadapter.accountResponse"
                         }
                     },
                     "400": {
@@ -215,7 +215,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                                "$ref": "#/definitions/httpadapter.pixKeyResponse"
                             }
                         }
                     },
@@ -253,7 +253,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/httpadapter.TransactionResponse"
+                                "$ref": "#/definitions/httpadapter.transactionResponse"
                             }
                         }
                     }
@@ -280,7 +280,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.RegisterPixKeyRequest"
+                            "$ref": "#/definitions/httpadapter.registerPixKeyRequest"
                         }
                     }
                 ],
@@ -288,7 +288,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                            "$ref": "#/definitions/httpadapter.pixKeyResponse"
                         }
                     },
                     "400": {
@@ -341,7 +341,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.PixKeyResponse"
+                            "$ref": "#/definitions/httpadapter.pixKeyResponse"
                         }
                     },
                     "404": {
@@ -422,7 +422,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.InitiatePaymentRequest"
+                            "$ref": "#/definitions/httpadapter.initiatePaymentRequest"
                         }
                     }
                 ],
@@ -430,7 +430,7 @@ const docTemplate = `{
                     "202": {
                         "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.TransactionResponse"
+                            "$ref": "#/definitions/httpadapter.transactionResponse"
                         }
                     },
                     "400": {
@@ -477,7 +477,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpadapter.TransactionResponse"
+                            "$ref": "#/definitions/httpadapter.transactionResponse"
                         }
                     },
                     "404": {
@@ -523,7 +523,15 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "httpadapter.AccountResponse": {
+        "httpadapter.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "httpadapter.accountResponse": {
             "type": "object",
             "properties": {
                 "balance_cents": {
@@ -546,7 +554,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.BalanceResponse": {
+        "httpadapter.balanceResponse": {
             "type": "object",
             "properties": {
                 "account_id": {
@@ -560,7 +568,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.CreateAccountRequest": {
+        "httpadapter.createAccountRequest": {
             "type": "object",
             "required": [
                 "cpf",
@@ -577,7 +585,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.DepositRequest": {
+        "httpadapter.depositRequest": {
             "type": "object",
             "required": [
                 "amount_cents"
@@ -589,15 +597,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.ErrorResponse": {
-            "type": "object",
-            "properties": {
-                "message": {
-                    "type": "string"
-                }
-            }
-        },
-        "httpadapter.InitiatePaymentRequest": {
+        "httpadapter.initiatePaymentRequest": {
             "type": "object",
             "required": [
                 "amount_cents",
@@ -621,7 +621,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.PixKeyResponse": {
+        "httpadapter.pixKeyResponse": {
             "type": "object",
             "properties": {
                 "account_id": {
@@ -644,7 +644,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.RegisterPixKeyRequest": {
+        "httpadapter.registerPixKeyRequest": {
             "type": "object",
             "required": [
                 "account_id",
@@ -663,7 +663,7 @@ const docTemplate = `{
                 }
             }
         },
-        "httpadapter.TransactionResponse": {
+        "httpadapter.transactionResponse": {
             "type": "object",
             "properties": {
                 "amount_cents": {
@@ -703,12 +703,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0",
+	Version:          "2.0",
 	Host:             "localhost:8000",
 	BasePath:         "/",
 	Schemes:          []string{},
-	Title:            "PIX API",
-	Description:      "Simulação do sistema PIX com arquitetura hexagonal + DDD + Kafka",
+	Title:            "PIX Payments API",
+	Description:      "Contas, chaves e pagamentos PIX, com processamento assíncrono pelo Kafka",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

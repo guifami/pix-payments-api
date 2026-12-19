@@ -1,8 +1,12 @@
+// Package kafka prepares the topics and the readers of the broker.
 package kafka
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"strconv"
 
 	"github.com/segmentio/kafka-go"
 )
@@ -20,7 +24,7 @@ func EnsureTopics(ctx context.Context, broker string, topics []string) error {
 		return fmt.Errorf("kafka controller: %w", err)
 	}
 
-	ctrlConn, err := kafka.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", controller.Host, controller.Port))
+	ctrlConn, err := kafka.DialContext(ctx, "tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
 	if err != nil {
 		return fmt.Errorf("kafka controller dial: %w", err)
 	}
@@ -35,10 +39,8 @@ func EnsureTopics(ctx context.Context, broker string, topics []string) error {
 		}
 	}
 
-	if err = ctrlConn.CreateTopics(configs...); err != nil {
-		if kafkaErr, ok := err.(kafka.Error); !ok || kafkaErr != kafka.TopicAlreadyExists {
-			return fmt.Errorf("create topics: %w", err)
-		}
+	if err := ctrlConn.CreateTopics(configs...); err != nil && !errors.Is(err, kafka.TopicAlreadyExists) {
+		return fmt.Errorf("create topics: %w", err)
 	}
 	return nil
 }

@@ -5,105 +5,59 @@ import (
 	"database/sql"
 	"errors"
 
-	portout "go-api/internal/application/ports/out"
-	"go-api/internal/domain/pixkey"
-	"go-api/internal/infrastructure/logger"
-
-	"go.uber.org/zap"
+	"github.com/guifami/pix-payments-api/internal/domain/pixkey"
 )
 
+const keyColumns = `id, account_id, key_type, key_value, status, created_at`
+
 type PixKeyRepository struct {
-	db *sql.DB
+	db *DB
 }
 
-func NewPixKeyRepository(db *sql.DB) portout.PixKeyRepository {
+func NewPixKeyRepository(db *DB) *PixKeyRepository {
 	return &PixKeyRepository{db: db}
 }
 
 func (r *PixKeyRepository) Create(ctx context.Context, key *pixkey.PixKey) error {
-	log := logger.FromContext(ctx).With(zap.String("repo", "pixkey.create"))
-
-	const q = `
-		INSERT INTO pix_keys (id, account_id, key_type, key_value, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-
-	_, err := r.db.ExecContext(ctx, q,
+	_, err := r.db.conn(ctx).ExecContext(ctx,
+		`INSERT INTO pix_keys (`+keyColumns+`) VALUES ($1, $2, $3, $4, $5, $6)`,
 		key.ID, key.AccountID, string(key.Type), key.Value, string(key.Status), key.CreatedAt,
 	)
-	if err != nil {
-		log.Error("insert failed", zap.Error(err))
-		return err
+	if isUniqueViolation(err) {
+		return pixkey.ErrKeyAlreadyExists
 	}
-	return nil
+	return err
 }
 
 func (r *PixKeyRepository) FindByValue(ctx context.Context, keyValue string) (*pixkey.PixKey, error) {
-	const q = `
-		SELECT id, account_id, key_type, key_value, status, created_at
-		FROM pix_keys WHERE key_value = $1`
-
-	return r.scanKey(r.db.QueryRowContext(ctx, q, keyValue))
+	return scanKey(r.db.conn(ctx).QueryRowContext(ctx,
+		`SELECT `+keyColumns+` FROM pix_keys WHERE key_value = $1`, keyValue))
 }
 
 func (r *PixKeyRepository) FindByAccountID(ctx context.Context, accountID string) ([]pixkey.PixKey, error) {
-	const q = `
-		SELECT id, account_id, key_type, key_value, status, created_at
-		FROM pix_keys WHERE account_id = $1 ORDER BY created_at ASC`
-
-	rows, err := r.db.QueryContext(ctx, q, accountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var keys []pixkey.PixKey
-	for rows.Next() {
-		var k pixkey.PixKey
-		var kt, ks string
-		if err := rows.Scan(&k.ID, &k.AccountID, &kt, &k.Value, &ks, &k.CreatedAt); err != nil {
-			return nil, err
-		}
-		k.Type = pixkey.KeyType(kt)
-		k.Status = pixkey.KeyStatus(ks)
-		keys = append(keys, k)
-	}
-	return keys, rows.Err()
+	return list(ctx, r.db, scanKey,
+		`SELECT `+keyColumns+` FROM pix_keys WHERE account_id = $1 ORDER BY created_at`, accountID)
 }
 
 func (r *PixKeyRepository) CountByAccountID(ctx context.Context, accountID string) (int, error) {
-	const q = `SELECT COUNT(*) FROM pix_keys WHERE account_id = $1`
 	var count int
-	err := r.db.QueryRowContext(ctx, q, accountID).Scan(&count)
+	err := r.db.conn(ctx).QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pix_keys WHERE account_id = $1`, accountID).Scan(&count)
 	return count, err
 }
 
 func (r *PixKeyRepository) Delete(ctx context.Context, keyValue string) error {
-	log := logger.FromContext(ctx).With(zap.String("repo", "pixkey.delete"))
-
-	const q = `DELETE FROM pix_keys WHERE key_value = $1`
-	result, err := r.db.ExecContext(ctx, q, keyValue)
-	if err != nil {
-		log.Error("delete failed", zap.Error(err))
-		return err
-	}
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return pixkey.ErrKeyNotFound
-	}
-	return nil
+	return r.db.execOne(ctx, pixkey.ErrKeyNotFound, `DELETE FROM pix_keys WHERE key_value = $1`, keyValue)
 }
 
-func (r *PixKeyRepository) scanKey(row *sql.Row) (*pixkey.PixKey, error) {
-	var k pixkey.PixKey
-	var kt, ks string
-	err := row.Scan(&k.ID, &k.AccountID, &kt, &k.Value, &ks, &k.CreatedAt)
+func scanKey(row scanner) (*pixkey.PixKey, error) {
+	var key pixkey.PixKey
+	err := row.Scan(&key.ID, &key.AccountID, &key.Type, &key.Value, &key.Status, &key.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, pixkey.ErrKeyNotFound
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, pixkey.ErrKeyNotFound
-		}
 		return nil, err
 	}
-	k.Type = pixkey.KeyType(kt)
-	k.Status = pixkey.KeyStatus(ks)
-	return &k, nil
+	return &key, nil
 }

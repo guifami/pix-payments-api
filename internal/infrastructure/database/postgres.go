@@ -1,27 +1,28 @@
+// Package database opens the connection pool.
 package database
 
 import (
+	"context"
 	"database/sql"
-	"fmt"
+	"net"
+	"net/url"
 	"time"
 
-	"go-api/internal/infrastructure/config"
+	"github.com/guifami/pix-payments-api/internal/infrastructure/config"
 
-	_ "github.com/lib/pq"
+	_ "github.com/lib/pq" // Registers the driver.
 )
 
-func NewPostgresConnection(cfg config.Config) (*sql.DB, error) {
-	dsn := fmt.Sprintf(
-		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		cfg.DBHost,
-		cfg.DBPort,
-		cfg.DBUser,
-		cfg.DBPass,
-		cfg.DBName,
-		cfg.DBSSLMode,
-	)
-
-	db, err := sql.Open("postgres", dsn)
+// Open returns a pool that already answered once.
+func Open(ctx context.Context, cfg config.Config) (*sql.DB, error) {
+	address := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(cfg.DBUser, cfg.DBPass),
+		Host:     net.JoinHostPort(cfg.DBHost, cfg.DBPort),
+		Path:     cfg.DBName,
+		RawQuery: url.Values{"sslmode": {cfg.DBSSLMode}}.Encode(),
+	}
+	db, err := sql.Open("postgres", address.String())
 	if err != nil {
 		return nil, err
 	}
@@ -30,5 +31,9 @@ func NewPostgresConnection(cfg config.Config) (*sql.DB, error) {
 	db.SetMaxIdleConns(25)
 	db.SetConnMaxLifetime(5 * time.Minute)
 
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return db, nil
 }

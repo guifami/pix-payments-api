@@ -1,16 +1,12 @@
 package httpadapter
 
 import (
-	"errors"
 	"net/http"
 
-	portin "go-api/internal/application/ports/in"
-	"go-api/internal/domain/account"
-	"go-api/internal/domain/pixkey"
-	"go-api/internal/infrastructure/logger"
+	portin "github.com/guifami/pix-payments-api/internal/application/ports/in"
+	"github.com/guifami/pix-payments-api/internal/domain/pixkey"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 type registerPixKeyRequest struct {
@@ -51,35 +47,15 @@ func NewPixKeyHandler(uc portin.PixKeyUseCase) *PixKeyHandler {
 // @Failure 422 {object} ErrorResponse
 // @Router /api/v1/pix/keys [post]
 func (h *PixKeyHandler) Register(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "pixkey.register"))
-
 	var req registerPixKeyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
+	if !bind(c, &req) {
 		return
 	}
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	key, err := h.useCase.Register(ctx, req.AccountID, req.KeyType, req.KeyValue)
+	key, err := h.useCase.Register(c.Request.Context(), req.AccountID, req.KeyType, req.KeyValue)
 	if err != nil {
-		switch {
-		case errors.Is(err, account.ErrAccountNotFound):
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, account.ErrAccountInactive):
-			c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, pixkey.ErrKeyAlreadyExists):
-			c.JSON(http.StatusConflict, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, pixkey.ErrKeyLimitReached):
-			c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, pixkey.ErrInvalidKeyType), errors.Is(err, pixkey.ErrInvalidKeyValue):
-			c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
-		default:
-			log.Error("unexpected error", zap.Error(err))
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
-		}
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusCreated, toPixKeyResponse(key))
 }
 
@@ -93,19 +69,11 @@ func (h *PixKeyHandler) Register(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/pix/keys/{key} [get]
 func (h *PixKeyHandler) GetByValue(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "pixkey.get"))
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	key, err := h.useCase.GetByValue(ctx, c.Param("key"))
+	key, err := h.useCase.GetByValue(c.Request.Context(), c.Param("key"))
 	if err != nil {
-		if errors.Is(err, pixkey.ErrKeyNotFound) {
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusOK, toPixKeyResponse(key))
 }
 
@@ -122,29 +90,15 @@ func (h *PixKeyHandler) GetByValue(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/pix/keys/{key} [delete]
 func (h *PixKeyHandler) Delete(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "pixkey.delete"))
-
 	accountID := c.Query("account_id")
 	if accountID == "" {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Message: "account_id query param is required"})
 		return
 	}
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	err := h.useCase.Delete(ctx, c.Param("key"), accountID)
-	if err != nil {
-		switch {
-		case errors.Is(err, pixkey.ErrKeyNotFound):
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, pixkey.ErrUnauthorized):
-			c.JSON(http.StatusForbidden, ErrorResponse{Message: err.Error()})
-		default:
-			log.Error("unexpected error", zap.Error(err))
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
-		}
+	if err := h.useCase.Delete(c.Request.Context(), c.Param("key"), accountID); err != nil {
+		writeError(c, err)
 		return
 	}
-
 	c.Status(http.StatusNoContent)
 }
 
@@ -158,20 +112,15 @@ func (h *PixKeyHandler) Delete(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/accounts/{id}/pix/keys [get]
 func (h *PixKeyHandler) ListByAccount(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "pixkey.list"))
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	keys, err := h.useCase.ListByAccount(ctx, c.Param("id"))
+	keys, err := h.useCase.ListByAccount(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
 	resp := make([]pixKeyResponse, 0, len(keys))
 	for i := range keys {
 		resp = append(resp, toPixKeyResponse(&keys[i]))
 	}
-
 	c.JSON(http.StatusOK, resp)
 }
 

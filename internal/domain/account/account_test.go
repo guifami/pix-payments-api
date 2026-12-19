@@ -3,7 +3,7 @@ package account_test
 import (
 	"testing"
 
-	"go-api/internal/domain/account"
+	"github.com/guifami/pix-payments-api/internal/domain/account"
 )
 
 // ── Money ──────────────────────────────────────────────────────────────────

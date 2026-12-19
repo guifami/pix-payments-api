@@ -1,17 +1,12 @@
 package httpadapter
 
 import (
-	"errors"
 	"net/http"
 
-	portin "go-api/internal/application/ports/in"
-	"go-api/internal/domain/account"
-	"go-api/internal/domain/pixkey"
-	"go-api/internal/domain/transaction"
-	"go-api/internal/infrastructure/logger"
+	portin "github.com/guifami/pix-payments-api/internal/application/ports/in"
+	"github.com/guifami/pix-payments-api/internal/domain/transaction"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 type initiatePaymentRequest struct {
@@ -56,31 +51,15 @@ func NewPaymentHandler(uc portin.PaymentUseCase) *PaymentHandler {
 // @Failure 422 {object} ErrorResponse
 // @Router /api/v1/pix/payments [post]
 func (h *PaymentHandler) Initiate(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "payment.initiate"))
-
 	var req initiatePaymentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
+	if !bind(c, &req) {
 		return
 	}
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	tx, err := h.useCase.Initiate(ctx, req.PayerAccountID, req.ReceiverKey, req.Description, req.AmountCents)
+	tx, err := h.useCase.Initiate(c.Request.Context(), req.PayerAccountID, req.ReceiverKey, req.Description, req.AmountCents)
 	if err != nil {
-		switch {
-		case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrSameAccount):
-			c.JSON(http.StatusBadRequest, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, account.ErrAccountNotFound), errors.Is(err, pixkey.ErrKeyNotFound):
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-		case errors.Is(err, account.ErrAccountInactive), errors.Is(err, account.ErrInsufficientFunds):
-			c.JSON(http.StatusUnprocessableEntity, ErrorResponse{Message: err.Error()})
-		default:
-			log.Error("unexpected error", zap.Error(err))
-			c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
-		}
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusAccepted, toTransactionResponse(tx))
 }
 
@@ -94,19 +73,11 @@ func (h *PaymentHandler) Initiate(c *gin.Context) {
 // @Failure 404 {object} ErrorResponse
 // @Router /api/v1/pix/payments/{id} [get]
 func (h *PaymentHandler) GetByID(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "payment.get"))
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	tx, err := h.useCase.GetByID(ctx, c.Param("id"))
+	tx, err := h.useCase.GetByID(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		if errors.Is(err, transaction.ErrTransactionNotFound) {
-			c.JSON(http.StatusNotFound, ErrorResponse{Message: err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusOK, toTransactionResponse(tx))
 }
 
@@ -119,36 +90,29 @@ func (h *PaymentHandler) GetByID(c *gin.Context) {
 // @Success 200 {array} transactionResponse
 // @Router /api/v1/accounts/{id}/pix/payments [get]
 func (h *PaymentHandler) ListByAccount(c *gin.Context) {
-	log := LoggerFromContext(c).With(zap.String("handler", "payment.list"))
-
-	ctx := logger.WithContext(c.Request.Context(), log)
-	txs, err := h.useCase.ListByAccount(ctx, c.Param("id"))
+	txs, err := h.useCase.ListByAccount(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Message: "internal server error"})
+		writeError(c, err)
 		return
 	}
-
 	resp := make([]transactionResponse, 0, len(txs))
 	for i := range txs {
 		resp = append(resp, toTransactionResponse(&txs[i]))
 	}
-
 	c.JSON(http.StatusOK, resp)
 }
 
 func toTransactionResponse(tx *transaction.PixTransaction) transactionResponse {
 	resp := transactionResponse{
-		ID:             tx.ID,
-		PayerAccountID: tx.PayerAccountID,
-		ReceiverKey:    tx.ReceiverKey,
-		AmountCents:    tx.Amount.Cents(),
-		Status:         string(tx.Status),
-		Description:    tx.Description,
-		InitiatedAt:    formatTime(tx.InitiatedAt),
-		FailureReason:  tx.FailureReason,
-	}
-	if tx.ReceiverAccountID != "" {
-		resp.ReceiverAccountID = tx.ReceiverAccountID
+		ID:                tx.ID,
+		PayerAccountID:    tx.PayerAccountID,
+		ReceiverKey:       tx.ReceiverKey,
+		ReceiverAccountID: tx.ReceiverAccountID,
+		AmountCents:       tx.Amount.Cents(),
+		Status:            string(tx.Status),
+		Description:       tx.Description,
+		InitiatedAt:       formatTime(tx.InitiatedAt),
+		FailureReason:     tx.FailureReason,
 	}
 	if tx.CompletedAt != nil {
 		t := formatTime(*tx.CompletedAt)
